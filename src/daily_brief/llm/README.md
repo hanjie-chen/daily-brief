@@ -103,6 +103,9 @@ The prompt organizes the text around the subject, key facts or mechanisms, and
 conditions or limitations. Length is flexible: usually two to four sentences,
 shorter for simple material and longer when explanation requires it. The existing
 1,000-character validation ceiling remains a defensive bound, not a length target.
+For updates and reversals, the ordinary summary prompt assumes no prior knowledge
+and asks for a brief account of what happened before and what changed when the
+supplied material provides the necessary context.
 The supplied body determines the core theme, claim, or event under the shared
 scope rules below. Distinguishing
 actors, methods, contributions, and identifying names or versions take priority

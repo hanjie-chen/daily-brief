@@ -108,6 +108,15 @@ def test_material_context_separates_metadata_body_post_and_comments():
     assert route_summary_mode(item) == SUMMARY_MODE_GENERIC
 
 
+def test_material_prompt_requests_previous_state_and_change_when_supported():
+    item = candidate(fetched_text="After a takedown notice, we received permission to stay online.")
+    prompt = build_summary_prompt(item)
+
+    assert "若材料提供了理解这一变化所必需的前因" in prompt
+    assert "应简要交代此前发生了什么，以及现在发生了什么变化" in prompt
+    assert "材料缺少上述信息时，不猜测补齐" in prompt
+
+
 def test_web_article_between_old_and_new_limits_is_preserved_in_full():
     body = (
         'The main claim is that several approaches address the same problem.\n'
