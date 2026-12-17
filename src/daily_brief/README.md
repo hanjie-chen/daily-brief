@@ -36,9 +36,15 @@ items from an existing public brief and its audit, without rerunning selection o
 saving raw evidence. It preserves prior results on failure and records only the
 latest retry diagnostics. See the [generation guide](generation/README.md#retry-existing-items).
 
-Publishing is a separate, explicitly targeted operation. `output/publisher.py`
-validates the public payload, sends it to the website, and records successful
-content hashes for idempotent retries.
+Publishing is a separate, explicitly targeted operation. Both scheduled and
+manual publication use `output/publisher.py`. It validates the entire local brief
+(including nonempty summary text), then sends only items with an explicit
+`generation_info.generation.status` of `success`, in their original sections and
+order. A failed material fetch does not invalidate a successful summary.
+Missing generation info is not evidence of success. One successful summary
+suffices; none in a nonempty selection raises `PublishError`. Filtering leaves
+the local files intact for retry. Only successful delivery records the hash
+of the bytes sent; `--force` bypasses only the hash check.
 Publishing reads `PUBLISH_URL` and `PUBLISH_TOKEN`; model selection reads
 `LLM_PROVIDER`. Configuration no longer accepts the previous `DAILY_BRIEF_`
 environment names.
@@ -136,13 +142,13 @@ listed only in that package's guide.
   History stores only final selections; retry does not rerun this stage.
 - Candidate collection is run-scoped: either required source failing aborts the
   run. After collection succeeds, classifier, article-retrieval, and summarizer
-  failures are item-scoped and retain distinct reader-facing and audit states.
+  failures are item-scoped and retain distinct local and audit states.
 - Scheduled `run` shares six ten-minute pauses across all stages. A temporary
   network failure resumes the current operation without restarting successful
   work or resetting model costs. Material fallbacks are tried before long waits;
-  every new material attempt retains its own retrieval limits. Exhausted recovery
-  makes the run unsuccessful and prevents automatic publication; an empty
-  selection after exhaustion cannot become a normal no-content marker. Progress
+  every new material attempt retains its own retrieval limits. Exhaustion stops
+  long waits, not publication or short retries. An empty selection after
+  exhaustion fails instead of writing a normal no-content marker. Progress
   is held in memory only. See the architecture guide for the supported failures
   and command boundaries.
 - HN, model and publishing operations use the critical-service retry policy.

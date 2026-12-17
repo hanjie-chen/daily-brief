@@ -6,34 +6,14 @@ from urllib.error import HTTPError, URLError
 import pytest
 
 from daily_brief.output import PublishError, publish_brief
+from test_generation_info import payload as generated_payload
 
 
 def _payload(date_label="2026-07-25"):
-    return {
-        "schema_version": 2,
-        "date": date_label,
-        "generated_at": f"{date_label}T08:04:00+08:00",
-        "timezone": "Asia/Singapore",
-        "sections": {
-            "ai": {
-                "note": "",
-                "items": [
-                    {
-                        "hn_item_id": "1",
-                        "title": "Example",
-                        "summary": "Example summary",
-                        "content_status": "ok",
-                        "why": "Example reason",
-                        "source_url": "https://example.com/story",
-                        "discussion_url": "https://news.ycombinator.com/item?id=1",
-                        "points": 10,
-                        "comments": 2,
-                    }
-                ],
-            },
-            "non_ai_hot": {"note": "", "items": []},
-        },
-    }
+    payload = generated_payload()
+    payload["date"] = date_label
+    payload["generated_at"] = f"{date_label}T08:04:00+08:00"
+    return payload
 
 
 def _write_brief(directory, date_label="2026-07-25"):
@@ -54,17 +34,16 @@ def _write_brief(directory, date_label="2026-07-25"):
 @pytest.mark.parametrize("include_generation_info", [False, True])
 def test_public_schema_rejects_retired_provenance(retired, include_generation_info):
     from daily_brief.output.public_schema import PublicBriefValidationError, validate_public_brief
-    from test_generation_info import payload as generated_payload
-
-    payload = generated_payload() if include_generation_info else _payload()
-    payload["sections"]["ai"]["items"][0]["provenance"] = retired
+    payload = _payload()
+    item = payload["sections"]["ai"]["items"][0]
+    if not include_generation_info:
+        del item["generation_info"]
+    item["provenance"] = retired
     with pytest.raises(PublicBriefValidationError, match="exact schema v2 fields"):
         validate_public_brief(payload)
 
 
 def test_publish_preserves_optional_generation_info(tmp_path):
-    from test_generation_info import payload as generated_payload
-
     brief_dir = tmp_path / "briefs"
     payload = generated_payload()
     path = brief_dir / (payload["date"] + ".json")
@@ -175,6 +154,60 @@ def test_publish_skips_unchanged_payload_and_force_resends(tmp_path):
     assert len(calls) == 2
 
 
+@pytest.mark.parametrize("status", ["failed", "insufficient", "not_attempted", "unknown", None])
+def test_publish_requires_a_confirmed_success_even_when_forced(tmp_path, status):
+    path = _write_brief(tmp_path)
+    payload = _payload()
+    item = payload["sections"]["ai"]["items"][0]
+    if status is None:
+        del item["generation_info"]
+    else:
+        item["generation_info"]["generation"]["status"] = status
+    path.write_text(json.dumps(payload))
+
+    with pytest.raises(PublishError, match="no successful summaries"):
+        publish_brief(
+            tmp_path, tmp_path, payload["date"], force=True,
+            endpoint="https://example.com", token="test",
+            opener=lambda *args, **kwargs: pytest.fail("must not send placeholders"),
+        )
+    assert json.loads(path.read_text()) == payload
+    assert not (tmp_path / "publish-state.json").exists()
+
+
+def test_partial_publish_keeps_comment_summary_and_hashes_only_sent_bytes(tmp_path):
+    path = _write_brief(tmp_path)
+    payload = _payload()
+    failed = payload["sections"]["ai"]["items"][0]
+    failed["generation_info"]["generation"]["status"] = "failed"
+    success = _payload()["sections"]["ai"]["items"][0]
+    success.update(hn_item_id="2", discussion_url="https://news.ycombinator.com/item?id=2",
+                   content_status="fetch_failed")
+    success["generation_info"]["materials"]["webpage"]["status"] = "failed"
+    success["generation_info"]["summary_sources"] = ["hn_comments"]
+    payload["sections"]["non_ai_hot"]["items"] = [success]
+    path.write_text(json.dumps(payload))
+    sent = []
+
+    def publish():
+        return publish_brief(
+            tmp_path, tmp_path, payload["date"], endpoint="https://example.com", token="test",
+            opener=lambda request, timeout: sent.append(request.data) or FakeResponse(),
+        )
+
+    assert publish().published == 1
+    assert json.loads(path.read_text()) == payload
+    sections = json.loads(sent[0])["sections"]
+    assert sections["ai"]["items"] == []
+    assert sections["non_ai_hot"]["items"] == [success]
+    state = json.loads((tmp_path / "publish-state.json").read_text())
+    assert state["published"][payload["date"]] == hashlib.sha256(sent[0]).hexdigest()
+    failed["summary"] = "Another failure message"
+    path.write_text(json.dumps(payload))
+    assert publish().skipped == 1
+    assert len(sent) == 1
+
+
 def test_publish_retries_network_and_server_failures(tmp_path):
     brief_dir = tmp_path / "briefs"
     _write_brief(brief_dir)
@@ -259,6 +292,31 @@ def test_publish_does_not_retry_client_error_or_record_state(tmp_path):
 
     assert len(calls) == 1
     assert not (data_dir / "publish-state.json").exists()
+
+
+def test_exhausted_publish_keeps_short_retries_and_local_brief(tmp_path):
+    from daily_brief.network_recovery import NetworkRecovery
+
+    path = _write_brief(tmp_path)
+    original = path.read_bytes()
+    attempts, short_waits, waits = [], [], []
+
+    def offline(request, timeout):
+        attempts.append(request.data)
+        raise TimeoutError()
+
+    with NetworkRecovery(sleeper=waits.append, max_pauses=0) as recovery:
+        assert not recovery.wait("hn_discussion")
+        with pytest.raises(PublishError, match="could not publish"):
+            publish_brief(
+                tmp_path, tmp_path, "2026-07-25", endpoint="https://example.com",
+                token="test", opener=offline, sleeper=short_waits.append,
+            )
+    assert attempts == [original] * 3
+    assert short_waits == [1, 2]
+    assert waits == []
+    assert path.read_bytes() == original
+    assert not (tmp_path / "publish-state.json").exists()
 
 
 def test_publish_rejects_empty_brief(tmp_path):
@@ -374,6 +432,7 @@ def test_publish_rejects_schema_v1_before_network(tmp_path):
     ("mutation", "message"),
     [
         (lambda item: item.pop("content_status"), "exact schema v2 fields"),
+        (lambda item: item.update(summary="  "), "summary must not be empty"),
         (lambda item: item.update({"unexpected": True}), "exact schema v2 fields"),
         (lambda item: item.update({"provenance": None}), "exact schema v2 fields"),
         (lambda item: item.update({"provenance": {}}), "exact schema v2 fields"),

@@ -5,7 +5,7 @@ import logging
 from datetime import date
 from pathlib import Path
 
-from .daily_run import DailyRunError, run_daily
+from .daily_run import run_daily
 from .generation import RetryError, SourceCollectionError, run_generate, run_retry
 from .llm import (
     create_model_backend,
@@ -56,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
                 model_backend=_model_backend(),
                 capture_model_inputs=args.capture_model_inputs,
             )
-        except (DailyRunError, SourceCollectionError, PublishError, ValueError) as exc:
+        except (SourceCollectionError, PublishError, ValueError) as exc:
             LOGGER.error("component=daily_run status=failed message=%s", exc)
             return 1
         LOGGER.info("component=daily_run status=completed published=%d skipped=%d", result.published, result.skipped)

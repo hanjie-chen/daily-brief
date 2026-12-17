@@ -60,8 +60,7 @@ def publish_brief(
         raise PublishError(f"brief JSON is not a file: {brief_path}")
     state_path = Path(data_dir) / "publish-state.json"
     published_hashes = _load_state(state_path)
-    payload_bytes = brief_path.read_bytes()
-    _validate_local_payload(brief_path, payload_bytes)
+    payload_bytes = _publication_payload(brief_path)
     content_hash = hashlib.sha256(payload_bytes).hexdigest()
     if not force and published_hashes.get(date_label) == content_hash:
         return PublishResult(published=0, skipped=1)
@@ -91,7 +90,8 @@ def _no_content_marker_path(brief_dir: Path, date_label: str) -> Path:
     return brief_dir / f"{date_label}.no-content"
 
 
-def _validate_local_payload(path: Path, payload_bytes: bytes) -> None:
+def _publication_payload(path: Path) -> bytes:
+    payload_bytes = path.read_bytes()
     try:
         payload = json.loads(payload_bytes)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -103,6 +103,27 @@ def _validate_local_payload(path: Path, payload_bytes: bytes) -> None:
         raise PublishError(f"invalid public brief schema: {path}: {exc}") from exc
     if payload.get("date") != path.stem:
         raise PublishError(f"brief date does not match filename: {path}")
+
+    selected = 0
+    ready = 0
+    for section in payload["sections"].values():
+        selected += len(section["items"])
+        section["items"] = [
+            item for item in section["items"]
+            if "generation_info" in item
+            and item["generation_info"]["generation"]["status"] == "success"
+        ]
+        ready += len(section["items"])
+
+    if not ready:
+        raise PublishError(f"no successful summaries to publish: {path}")
+    if ready == selected:
+        return payload_bytes
+    LOGGER.warning(
+        "component=publisher status=partial date=%s selected=%d ready=%d",
+        path.stem, selected, ready,
+    )
+    return (json.dumps(payload, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
 @recoverable_network("publish")

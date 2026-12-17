@@ -7,7 +7,7 @@ from daily_brief.candidates import HNDiscussionResult
 from daily_brief.generation import RetryError, run_retry
 from daily_brief.generation import retry
 from daily_brief.models import ArticleRetrieval, Candidate
-from daily_brief.output import render_candidates_json, render_public_brief_json
+from daily_brief.output import publish_brief, render_candidates_json, render_public_brief_json
 from fakes import FakeSummarizer, RaisingSummarizer, story
 
 DAY = '2026-09-29'
@@ -126,6 +126,29 @@ def test_retry_defaults_to_failed_selected_items_only(tmp_path):
     result = run_retry(briefs, data, date_label=DAY, model_backend=FakeSummarizer(), **inputs(calls))
     assert result.updated == 1
     assert [c for c in calls if c[0] == 'post'] == [('post', '1')]
+
+
+def test_retry_restores_omitted_summary_in_original_order_on_republish(tmp_path, monkeypatch):
+    briefs, data = seed(tmp_path, failed=True)
+    original = read_outputs(briefs, data)
+    sent = []
+
+    def send(url, token, payload_bytes, opener, sleeper):
+        sent.append(json.loads(payload_bytes)['sections']['ai'])
+
+    monkeypatch.setattr('daily_brief.output.publisher._post_with_retry', send)
+    options = dict(endpoint='https://example.com', token='test')
+    assert publish_brief(briefs, data, DAY, **options).published == 1
+    assert read_outputs(briefs, data) == original
+    assert [item['hn_item_id'] for item in sent[0]['items']] == ['2']
+
+    result = run_retry(briefs, data, date_label=DAY, model_backend=FakeSummarizer(), **inputs([]))
+    assert result.updated == 1
+    assert publish_brief(briefs, data, DAY, **options).published == 1
+    assert [item['hn_item_id'] for item in sent[1]['items']] == ['1', '2']
+    assert sent[1]['items'][1] == sent[0]['items'][0]
+    assert sent[1]['note'] == sent[0]['note'] == 'Keep this note'
+    assert (data / 'recommendation-history.json').read_text() == 'history sentinel'
 
 
 def test_default_retry_includes_failed_retrieval_with_successful_comment_summary(tmp_path):

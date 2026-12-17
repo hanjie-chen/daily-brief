@@ -8,7 +8,7 @@ import pytest
 from daily_brief import daily_run
 from daily_brief.cli import main
 from daily_brief.network_recovery import NetworkRecovery, recoverable_network
-from daily_brief.output import PublishResult
+from daily_brief.output import PublishError, PublishResult
 
 
 @pytest.mark.parametrize("error", [
@@ -90,7 +90,7 @@ def test_daily_run_shares_allowance_and_does_not_regenerate_for_publish(monkeypa
     assert waits == [600, 600]
 
 
-def test_exhausted_item_failure_does_not_publish_partial_brief(monkeypatch):
+def test_exhausted_item_failure_still_attempts_publication(monkeypatch):
     recovery = NetworkRecovery(sleeper=lambda _: pytest.fail("no allowance"), max_pauses=0)
     monkeypatch.setattr(daily_run, "NetworkRecovery", lambda: recovery)
 
@@ -105,10 +105,14 @@ def test_exhausted_item_failure_does_not_publish_partial_brief(monkeypatch):
         except TimeoutError:
             pass
 
+    def publish(**kwargs):
+        assert recovery.exhausted
+        return PublishResult(1, 0)
+
     monkeypatch.setattr(daily_run, "run_generate", generate)
-    monkeypatch.setattr(daily_run, "publish_brief", lambda **kw: pytest.fail("must not publish"))
-    with pytest.raises(daily_run.DailyRunError, match="publication skipped"):
-        daily_run.run_daily(output_dir="briefs", data_dir="data", model_backend=object())
+    monkeypatch.setattr(daily_run, "publish_brief", publish)
+    result = daily_run.run_daily(output_dir="briefs", data_dir="data", model_backend=object())
+    assert result.published == 1
 
 
 def test_cli_run_dispatch_and_failure_status(monkeypatch):
@@ -118,7 +122,7 @@ def test_cli_run_dispatch_and_failure_status(monkeypatch):
     monkeypatch.setattr(cli, "run_daily", lambda **kw: calls.append(kw) or PublishResult(1, 0))
     assert main(["run"]) == 0
     assert calls[0]["model_backend"] == "backend"
-    monkeypatch.setattr(cli, "run_daily", lambda **kw: (_ for _ in ()).throw(daily_run.DailyRunError("exhausted")))
+    monkeypatch.setattr(cli, "run_daily", lambda **kw: (_ for _ in ()).throw(PublishError("no successful summaries")))
     assert main(["run"]) == 1
 
 

@@ -131,7 +131,7 @@ class NetworkRecovery:
     def wait(self, operation: str) -> bool:
         if self.pauses >= self.max_pauses:
             self.exhausted = True
-            LOGGER.error("component=network_recovery status=exhausted operation=%s pauses=%d", operation, self.pauses)
+            LOGGER.warning("component=network_recovery status=exhausted operation=%s pauses=%d", operation, self.pauses)
             return False
         self.pauses += 1
         LOGGER.warning("component=network_recovery status=waiting operation=%s pause=%d/%d wait_seconds=%d", operation, self.pauses, self.max_pauses, WAIT_SECONDS)

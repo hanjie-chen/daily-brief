@@ -198,7 +198,10 @@ this package that owns it.
    provider logs retain token/cost usage. Original evidence is not persisted.
 9. `pipeline.py`: `output/render.py` serializes the validated public JSON
    and private candidate audit for writing. `candidates/history.py` then records only final selected item IDs. An
-   empty brief writes a `.no-content` marker instead of public JSON.
+   empty selection writes a `.no-content` marker instead of public JSON unless
+   network recovery was exhausted, in which case generation fails before
+   replacing files. The local JSON retains selected items with unsuccessful
+   summaries for retry. Only the publisher filters them out for delivery.
 
 ## Retry Existing Items
 
