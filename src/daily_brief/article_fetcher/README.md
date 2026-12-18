@@ -138,6 +138,26 @@ bounded flow:
    Reader can continue to Wayback and exhausted source retrieval to search.
    Quoted/code lines and other body text are preserved, including articles
    discussing verification prompts.
+   Subscription and registration shells require a full-line English reading
+   restriction in the extracted body. In the flat check, other lines must match navigation,
+   a subscription control or offer (including each benefit in a bullet list),
+   or a verified headline on the first line. An unknown line or a short lead
+   preserves the entire extraction. For a possible match, direct and archived
+   HTML are checked against the first `h1` or `og:title`. Quote and code elements
+   keep the page unless a quote in an `h1` wraps only the repeated headline.
+   Reader uses its supplied title and retains numbered or sentence-like headings.
+   Comparisons ignore case and normalize whitespace. A match yields
+   `empty_content` and follows the same recovery path as other shells.
+   Before the flat check, Reader Markdown also has a structural check for
+   full pages with menus and pricing sections. A unique level-one heading must
+   be followed immediately (ignoring blank lines) by a reading restriction,
+   then a recognized level-two offer section with a price and billing period.
+   Surrounding navigation and optional footer links are checked separately,
+   so long link destinations do not count as article prose. Plan subheadings
+   need an adjacent price or description. Short benefit lists require an
+   explicit introduction. A lead, an independent paragraph after the notice,
+   or an unknown section prevents a structural match. This check uses the
+   Markdown heading directly and never rewrites the material sent downstream.
    Recognizable LessWrong post markup is normalized before extraction: the
    article's `commentOnSelection` wrapper must not cause it to be discarded as
    a discussion comment. A linkpost introduction is retained as page text;

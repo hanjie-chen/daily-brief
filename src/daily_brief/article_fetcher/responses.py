@@ -254,7 +254,7 @@ def _extract_response_payload(
             if separator:
                 body = extracted_body
                 title = next((line[7:] for line in metadata.splitlines() if line.startswith("title: ")), "")
-        if is_page_shell(body, title=title):
+        if is_page_shell(body, title=title, markup=markup):
             raise ArticleFetchError(
                 "article response contained only page notices or navigation",
                 error_code="empty_content",
